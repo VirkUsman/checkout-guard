@@ -78,9 +78,11 @@ function check(lines: Line[], rows: StockRow[]): void {
 }
 
 async function writeReservations(client: PoolClient, orderId: string, lines: Line[]): Promise<void> {
-  for (const l of lines) {
-    await client.query("INSERT INTO reservations (order_id, sku, qty) VALUES ($1, $2, $3)", [orderId, l.sku, l.qty]);
-  }
+  await client.query("INSERT INTO reservations (order_id, sku, qty) SELECT $1, sku, qty FROM unnest($2::text[], $3::int[]) AS v(sku, qty)", [
+    orderId,
+    lines.map((l) => l.sku),
+    lines.map((l) => l.qty),
+  ]);
 }
 
 abstract class Base implements ReserveStrategy {
@@ -120,9 +122,12 @@ export class PessimisticStrategy extends Base {
         this.stats.lockWaitMs += waited;
         if (waited > 1) this.stats.lockWaits++;
         check(wanted, res.rows);
-        for (const l of wanted) {
-          await client.query("UPDATE products SET on_hand = on_hand - $2, version = version + 1 WHERE sku = $1", [l.sku, l.qty]);
-        }
+        // The rows are already ours, so one statement takes every line.
+        await client.query(
+          `UPDATE products p SET on_hand = p.on_hand - v.qty, version = p.version + 1
+             FROM unnest($1::text[], $2::int[]) AS v(sku, qty) WHERE p.sku = v.sku`,
+          [wanted.map((l) => l.sku), wanted.map((l) => l.qty)],
+        );
         await writeReservations(client, orderId, wanted);
       });
       return { ok: true };
@@ -171,19 +176,22 @@ export class OptimisticStrategy extends Base {
           );
           check(wanted, res.rows);
           const versions = new Map(res.rows.map((r) => [r.sku, r.version]));
-          for (const l of wanted) {
-            const upd = await client.query(
-              "UPDATE products SET on_hand = on_hand - $2, version = version + 1 WHERE sku = $1 AND version = $3",
-              [l.sku, l.qty, versions.get(l.sku)],
-            );
-            if (upd.rowCount === 0) throw new VersionConflict();
-          }
+          // One statement for every line. A row whose version moved is simply not matched, so a short
+          // row count means somebody else got there first and the whole transaction is thrown away.
+          const upd = await client.query(
+            `UPDATE products p SET on_hand = p.on_hand - v.qty, version = p.version + 1
+               FROM unnest($1::text[], $2::int[], $3::int[]) AS v(sku, qty, ver)
+              WHERE p.sku = v.sku AND p.version = v.ver`,
+            [wanted.map((l) => l.sku), wanted.map((l) => l.qty), wanted.map((l) => versions.get(l.sku))],
+          );
+          if (upd.rowCount !== wanted.length) throw new VersionConflict();
           await writeReservations(client, orderId, wanted);
         });
         return { ok: true };
       } catch (err) {
         if (err instanceof Refused) return err.outcome;
-        if (!(err instanceof VersionConflict)) throw err;
+        // 40P01: two retried transactions took the same rows in opposite order. Same remedy as a lost version race.
+        if (!(err instanceof VersionConflict) && (err as { code?: string }).code !== "40P01") throw err;
         this.stats.retries++;
         if (attempt === this.maxRetries) break;
         const ceiling = Math.min(this.cap, this.base * 2 ** attempt);
