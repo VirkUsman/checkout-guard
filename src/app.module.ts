@@ -13,13 +13,15 @@ import { OrdersController } from "./orders/orders.controller.ts";
 import { OrdersService } from "./orders/orders.service.ts";
 import { ProductsController } from "./products/products.controller.ts";
 import { RedisService } from "./redis.ts";
+import { WebhookWorker } from "./webhooks/webhook.worker.ts";
+import { WebhooksController } from "./webhooks/webhooks.controller.ts";
 
 @Module({})
 export class AppModule implements NestModule {
   static register(cfg: Config): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, ProductsController, CartsController, OrdersController],
+      controllers: [HealthController, ProductsController, CartsController, OrdersController, WebhooksController],
       providers: [
         { provide: CONFIG, useValue: cfg },
         { provide: APP_FILTER, useClass: DomainExceptionFilter },
@@ -30,6 +32,7 @@ export class AppModule implements NestModule {
         OrdersService,
         CartsService,
         ExpiryWorker,
+        WebhookWorker,
       ],
     };
   }
