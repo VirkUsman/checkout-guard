@@ -102,7 +102,7 @@ Both live behind `ReserveStrategy.reserve(orderId, lines, expiresAt)` and both d
 
 ## Tests
 
-`npm test`: **115 tests in 13 files**, from the runner's own summary. The integration suites run against the real Postgres and Redis from the compose file; CI uses service containers. Nothing is mocked except the clock-free pure functions, which have plain unit tests.
+`npm test`: **115 tests in 14 files**, from the runner's own summary. The integration suites run against the real Postgres and Redis from the compose file; CI uses service containers. Nothing is mocked except the clock-free pure functions, which have plain unit tests.
 
 | File | Covers |
 |---|---|
