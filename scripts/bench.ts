@@ -2,6 +2,7 @@
 //
 //   docker compose -p checkout-guard up -d --wait
 //   npm run bench -- --concurrency 64 --reservations 4000
+//   npm run bench -- --only "hot row" --cap-ms 200      (one scenario, another backoff ceiling)
 //
 // Node strips the types itself, so nothing needs building first.
 import { randomUUID } from "node:crypto";
@@ -15,17 +16,23 @@ interface Args {
   concurrency: number;
   reservations: number;
   maxRetries: number;
+  baseMs: number;
+  capMs: number;
+  only: string | undefined;
   json: string | undefined;
 }
 
 function parseArgs(argv: string[]): Args {
-  const out: Args = { concurrency: 64, reservations: 4000, maxRetries: 500, json: undefined };
+  const out: Args = { concurrency: 64, reservations: 4000, maxRetries: 500, baseMs: 20, capMs: 500, only: undefined, json: undefined };
   for (let i = 0; i < argv.length; i += 2) {
     const k = argv[i];
     const v = argv[i + 1];
     if (k === "--concurrency") out.concurrency = Number(v);
     else if (k === "--reservations") out.reservations = Number(v);
     else if (k === "--max-retries") out.maxRetries = Number(v);
+    else if (k === "--base-ms") out.baseMs = Number(v);
+    else if (k === "--cap-ms") out.capMs = Number(v);
+    else if (k === "--only") out.only = v;
     else if (k === "--json") out.json = v;
     else throw new Error(`unknown argument ${k}`);
   }
@@ -83,11 +90,11 @@ async function main(): Promise<void> {
 
   const makers: Array<[string, () => ReserveStrategy]> = [
     ["pessimistic", () => new PessimisticStrategy(pool)],
-    ["optimistic", () => new OptimisticStrategy(pool, { maxRetries: args.maxRetries })],
+    ["optimistic", () => new OptimisticStrategy(pool, { maxRetries: args.maxRetries, baseBackoffMs: args.baseMs, capMs: args.capMs })],
   ];
   const results: Result[] = [];
 
-  for (const scenario of SCENARIOS) {
+  for (const scenario of SCENARIOS.filter((sc) => !args.only || sc.name.startsWith(args.only))) {
     for (const [name, make] of makers) {
       const total = args.reservations;
       const warmup = args.concurrency * 2;
@@ -153,7 +160,7 @@ async function main(): Promise<void> {
                     cart_items, carts, products RESTART IDENTITY CASCADE`);
   await pool.end();
 
-  console.log(`concurrency ${args.concurrency}, ${args.reservations} measured reservations per run, optimistic max retries ${args.maxRetries}\n`);
+  console.log(`concurrency ${args.concurrency}, ${args.reservations} measured reservations per run, optimistic max retries ${args.maxRetries}, backoff ${args.baseMs} ms doubling to ${args.capMs} ms\n`);
   console.log("| scenario | strategy | ok | failed | per sec | p50 ms | p95 ms | p99 ms | max ms | attempts | retries | lock waits |");
   console.log("|---|---|---|---|---|---|---|---|---|---|---|---|");
   for (const r of results) {

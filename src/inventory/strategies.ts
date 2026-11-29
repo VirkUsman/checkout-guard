@@ -159,8 +159,8 @@ export class OptimisticStrategy extends Base {
   constructor(pool: Pool, opts: OptimisticOptions) {
     super(pool);
     this.maxRetries = opts.maxRetries;
-    this.base = opts.baseBackoffMs ?? 2;
-    this.cap = opts.capMs ?? 50;
+    this.base = opts.baseBackoffMs ?? 20;
+    this.cap = opts.capMs ?? 500;
   }
 
   async reserve(orderId: string, lines: Line[], expiresAt: Date): Promise<ReserveOutcome> {
