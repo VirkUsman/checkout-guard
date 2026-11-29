@@ -1,7 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import { ContentionError } from "../errors.ts";
-import { lockOrder, applyEvent } from "../orders/transitions.ts";
-import { nextStatus } from "../orders/state-machine.ts";
+import { applyEvent } from "../orders/transitions.ts";
 import { withTx } from "../pg.ts";
 
 export interface Line {
@@ -84,12 +83,6 @@ async function writeReservations(client: PoolClient, orderId: string, lines: Lin
   }
 }
 
-/** Lock the order first and fail early if it is not pending, before touching any stock. */
-async function guardOrder(client: PoolClient, orderId: string): Promise<void> {
-  const order = await lockOrder(client, orderId);
-  nextStatus(order.status, "reserve");
-}
-
 abstract class Base implements ReserveStrategy {
   abstract readonly name: string;
   readonly stats: StrategyStats = emptyStats();
@@ -115,7 +108,9 @@ export class PessimisticStrategy extends Base {
     this.stats.attempts++;
     try {
       await withTx(this.pool, async (client) => {
-        await guardOrder(client, orderId);
+        // The order moves first: it locks the order row, refuses a non-pending order before any stock is
+        // touched, and keeps the product row lock below as short as it can be (three statements to commit).
+        await applyEvent(client, orderId, "reserve", { expiresAt });
         const t0 = performance.now();
         const res = await client.query<StockRow>(
           "SELECT sku, on_hand, version FROM products WHERE sku = ANY($1) ORDER BY sku FOR UPDATE",
@@ -129,7 +124,6 @@ export class PessimisticStrategy extends Base {
           await client.query("UPDATE products SET on_hand = on_hand - $2, version = version + 1 WHERE sku = $1", [l.sku, l.qty]);
         }
         await writeReservations(client, orderId, wanted);
-        await applyEvent(client, orderId, "reserve", { expiresAt });
       });
       return { ok: true };
     } catch (err) {
@@ -170,7 +164,7 @@ export class OptimisticStrategy extends Base {
       this.stats.attempts++;
       try {
         await withTx(this.pool, async (client) => {
-          await guardOrder(client, orderId);
+          await applyEvent(client, orderId, "reserve", { expiresAt });
           const res = await client.query<StockRow>(
             "SELECT sku, on_hand, version FROM products WHERE sku = ANY($1) ORDER BY sku",
             [wanted.map((l) => l.sku)],
@@ -185,7 +179,6 @@ export class OptimisticStrategy extends Base {
             if (upd.rowCount === 0) throw new VersionConflict();
           }
           await writeReservations(client, orderId, wanted);
-          await applyEvent(client, orderId, "reserve", { expiresAt });
         });
         return { ok: true };
       } catch (err) {
@@ -216,7 +209,7 @@ export class NaiveStrategy extends Base {
     this.stats.attempts++;
     try {
       await withTx(this.pool, async (client) => {
-        await guardOrder(client, orderId);
+        await applyEvent(client, orderId, "reserve", { expiresAt });
         const res = await client.query<StockRow>("SELECT sku, on_hand, version FROM products WHERE sku = ANY($1) ORDER BY sku", [
           wanted.map((l) => l.sku),
         ]);
@@ -229,7 +222,6 @@ export class NaiveStrategy extends Base {
           ]);
         }
         await writeReservations(client, orderId, wanted);
-        await applyEvent(client, orderId, "reserve", { expiresAt });
       });
       return { ok: true };
     } catch (err) {
