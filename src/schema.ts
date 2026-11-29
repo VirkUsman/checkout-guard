@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at         timestamptz NOT NULL DEFAULT now(),
   updated_at         timestamptz NOT NULL DEFAULT now()
 );
+-- A cart can have one live order. A cancelled or expired one frees it for another try.
+CREATE UNIQUE INDEX IF NOT EXISTS orders_one_live_per_cart ON orders (cart_id) WHERE status NOT IN ('cancelled', 'expired');
 CREATE INDEX IF NOT EXISTS orders_expiry_idx ON orders (reserve_expires_at) WHERE status = 'reserved';
 
 CREATE TABLE IF NOT EXISTS order_items (

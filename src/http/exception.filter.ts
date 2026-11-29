@@ -36,6 +36,10 @@ export class DomainExceptionFilter implements ExceptionFilter {
     const res = host.switchToHttp().getResponse<Response>();
     if (err instanceof HttpException) {
       const body = err.getResponse();
+      if (typeof body === "object" && typeof (body as { error?: unknown }).error === "string" && "message" in body && !("statusCode" in body)) {
+        res.status(err.getStatus()).json(body);
+        return;
+      }
       const message = typeof body === "string" ? body : ((body as { message?: unknown }).message ?? err.message);
       res.status(err.getStatus()).json({ error: err.getStatus() === 400 ? "bad_request" : "http_error", message });
       return;
