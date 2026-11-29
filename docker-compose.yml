@@ -1,0 +1,28 @@
+# Postgres and Redis for running the API and the tests. Host ports are chosen to stay clear of a local install.
+#   docker compose -p checkout-guard up -d --wait
+#   export DATABASE_URL=postgres://postgres:postgres@localhost:55443/checkout_guard REDIS_URL=redis://localhost:56443
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: checkout_guard
+    # Fast and disposable: nothing here is worth an fsync.
+    command: ["postgres", "-c", "fsync=off", "-c", "max_connections=200"]
+    ports:
+      - "55443:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "56443:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
