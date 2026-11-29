@@ -11,10 +11,12 @@ export interface OrderRow {
   reserve_expires_at: Date | null;
   created_at: Date;
   updated_at: Date;
+  /** Computed on the database clock, so the check does not depend on this process's clock. */
+  lapsed?: boolean;
 }
 
 export async function lockOrder(client: PoolClient, orderId: string): Promise<OrderRow> {
-  const res = await client.query<OrderRow>("SELECT * FROM orders WHERE id = $1 FOR UPDATE", [orderId]);
+  const res = await client.query<OrderRow>("SELECT *, (reserve_expires_at IS NOT NULL AND reserve_expires_at <= now()) AS lapsed FROM orders WHERE id = $1 FOR UPDATE", [orderId]);
   const row = res.rows[0];
   if (!row) throw new NotFoundError(`order ${orderId}`);
   return row;
@@ -52,7 +54,7 @@ export async function applyEvent(
   const order = await lockOrder(client, orderId);
   const to = nextStatus(order.status, event);
 
-  if (event === "pay" && order.reserve_expires_at && order.reserve_expires_at.getTime() <= Date.now()) {
+  if (event === "pay" && order.lapsed) {
     throw new ReservationExpiredError(orderId);
   }
 
