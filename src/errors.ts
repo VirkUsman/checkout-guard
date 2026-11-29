@@ -14,9 +14,11 @@ export class ReservationExpiredError extends Error {
 
 export class InsufficientStockError extends Error {
   sku: string;
-  constructor(sku: string) {
+  orderId: string | undefined;
+  constructor(sku: string, orderId?: string) {
     super(`not enough stock for ${sku}`);
     this.sku = sku;
+    this.orderId = orderId;
     this.name = "InsufficientStockError";
   }
 }
