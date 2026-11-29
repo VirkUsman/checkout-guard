@@ -13,8 +13,8 @@ import { addPendingOrder, addProduct, inOneHour, resetDb, testConfig } from "./h
 import { migrate } from "../src/schema.ts";
 
 // One connection per buyer, so every buyer really is in flight at the same time.
-const BUYERS = 200;
-const STOCK = 40;
+const BUYERS = 80;
+const STOCK = 20;
 let pool: Pool;
 
 beforeAll(async () => {

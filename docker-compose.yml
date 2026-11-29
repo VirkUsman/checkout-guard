@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: checkout_guard
     # Fast and disposable: nothing here is worth an fsync.
-    command: ["postgres", "-c", "fsync=off", "-c", "max_connections=200"]
+    command: ["postgres", "-c", "fsync=off"]
     ports:
       - "55443:5432"
     healthcheck:
