@@ -28,11 +28,12 @@ export const TRANSITIONS: ReadonlyArray<readonly [OrderStatus, OrderEvent, Order
 ];
 
 export class IllegalTransitionError extends Error {
-  constructor(
-    readonly from: OrderStatus,
-    readonly event: OrderEvent,
-  ) {
+  from: OrderStatus;
+  event: OrderEvent;
+  constructor(from: OrderStatus, event: OrderEvent) {
     super(`cannot ${event} an order that is ${from}`);
+    this.from = from;
+    this.event = event;
     this.name = "IllegalTransitionError";
   }
 }

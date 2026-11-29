@@ -1,27 +1,10 @@
 import { Inject, Injectable, type OnApplicationShutdown } from "@nestjs/common";
 import pg from "pg";
 import { CONFIG, type Config } from "./config.ts";
+import { makePool, withTx } from "./pg.ts";
 import { migrate } from "./schema.ts";
 
-export function makePool(connectionString: string, max: number): pg.Pool {
-  return new pg.Pool({ connectionString, max });
-}
-
-/** Run fn inside one transaction on one connection. Rolls back and rethrows on any error. */
-export async function withTx<T>(pool: pg.Pool, fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const out = await fn(client);
-    await client.query("COMMIT");
-    return out;
-  } catch (err) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
-  }
-}
+export { makePool, withTx };
 
 @Injectable()
 export class Db implements OnApplicationShutdown {
