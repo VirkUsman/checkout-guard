@@ -32,3 +32,21 @@ export async function resetDb(pool: Pool): Promise<void> {
 export async function addProduct(pool: Pool, sku: string, onHand: number, priceCents = 1000): Promise<void> {
   await pool.query("INSERT INTO products (sku, name, price_cents, on_hand) VALUES ($1, $1, $2, $3)", [sku, priceCents, onHand]);
 }
+
+/** A pending order straight in SQL, for tests that start below the HTTP layer. */
+export async function addPendingOrder(pool: Pool, lines: Array<{ sku: string; qty: number }> = []): Promise<string> {
+  const { randomUUID } = await import("node:crypto");
+  const id = randomUUID();
+  await pool.query("INSERT INTO orders (id, status, total_cents) VALUES ($1, 'pending', 0)", [id]);
+  for (const l of lines) {
+    await pool.query("INSERT INTO order_items (order_id, sku, qty, price_cents) VALUES ($1, $2, $3, 1000)", [id, l.sku, l.qty]);
+  }
+  return id;
+}
+
+export const inOneHour = (): Date => new Date(Date.now() + 3600_000);
+
+export async function stockOf(pool: Pool, sku: string): Promise<{ on_hand: number; version: number }> {
+  const { rows } = await pool.query("SELECT on_hand, version FROM products WHERE sku = $1", [sku]);
+  return rows[0];
+}
